@@ -11,12 +11,15 @@ import (
 
 func main() {
 	db := NewDatabase()
+	tx := &Transaction{}
 
+	// Recover previously stored database operations.
 	if err := LoadDatabase(db); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return
 	}
 
+	// Read commands from standard input.
 	scanner := bufio.NewScanner(os.Stdin)
 
 	for scanner.Scan() {
@@ -32,6 +35,10 @@ func main() {
 
 		switch command {
 
+		// =========================
+		// BASIC COMMANDS
+		// =========================
+
 		case "SET":
 			if len(args) < 2 {
 				fmt.Println("ERROR")
@@ -40,7 +47,7 @@ func main() {
 
 			value := strings.Join(args[1:], " ")
 
-			if err := AppendLog("SET", args[0], value); err != nil {
+			if err := tx.Write("SET", args[0], value); err != nil {
 				fmt.Println("ERROR")
 				continue
 			}
@@ -62,18 +69,26 @@ func main() {
 				fmt.Println("NULL")
 			}
 
+		// =========================
+		// DELETION AND EXISTENCE
+		// =========================
+
 		case "DEL":
 			if len(args) != 1 {
 				fmt.Println("ERROR")
 				continue
 			}
 
-			if err := AppendLog("DEL", args[0]); err != nil {
+			exists := db.Exists(args[0])
+
+			if err := tx.Write("DEL", args[0]); err != nil {
 				fmt.Println("ERROR")
 				continue
 			}
 
-			if db.Delete(args[0]) {
+			db.Delete(args[0])
+
+			if exists {
 				fmt.Println("1")
 			} else {
 				fmt.Println("0")
@@ -91,13 +106,17 @@ func main() {
 				fmt.Println("0")
 			}
 
+		// =========================
+		// MULTI-KEY OPERATIONS
+		// =========================
+
 		case "MSET":
 			if len(args) == 0 || len(args)%2 != 0 {
 				fmt.Println("ERROR")
 				continue
 			}
 
-			if err := AppendLog("MSET", args...); err != nil {
+			if err := tx.Write("MSET", args...); err != nil {
 				fmt.Println("ERROR")
 				continue
 			}
@@ -127,6 +146,11 @@ func main() {
 			}
 
 			fmt.Println(strings.Join(values, " "))
+
+		// =========================
+		// EXPIRATION COMMANDS
+		// =========================
+
 		case "EXPIRE":
 			if len(args) != 2 {
 				fmt.Println("ERROR")
@@ -135,8 +159,11 @@ func main() {
 
 			seconds, err := strconv.ParseInt(args[1], 10, 64)
 
-			if err != nil || seconds < 0 ||
-				seconds > 9223372036 {
+			now := time.Now().UnixNano()
+			maxSeconds := (int64(9223372036854775807) - now) /
+				int64(time.Second)
+
+			if err != nil || seconds < 0 || seconds > maxSeconds {
 				fmt.Println("ERROR")
 				continue
 			}
@@ -146,11 +173,9 @@ func main() {
 				continue
 			}
 
-			timestamp := time.Now().Add(
-				time.Duration(seconds) * time.Second,
-			).UnixNano()
+			timestamp := now + seconds*int64(time.Second)
 
-			if err := AppendLog(
+			if err := tx.Write(
 				"EXPIREAT",
 				args[0],
 				strconv.FormatInt(timestamp, 10),
@@ -170,6 +195,10 @@ func main() {
 
 			fmt.Println(db.TTL(args[0]))
 
+		// =========================
+		// RANGE QUERIES
+		// =========================
+
 		case "RANGE":
 			if len(args) != 2 {
 				fmt.Println("ERROR")
@@ -178,6 +207,10 @@ func main() {
 
 			keys := db.Range(args[0], args[1])
 			fmt.Println(strings.Join(keys, " "))
+
+		// =========================
+		// NUMERIC COUNTERS
+		// =========================
 
 		case "INCR", "DECR":
 			if len(args) != 1 {
@@ -204,18 +237,20 @@ func main() {
 					fmt.Println("ERROR")
 					continue
 				}
+
 				number++
 			} else {
 				if number == -9223372036854775808 {
 					fmt.Println("ERROR")
 					continue
 				}
+
 				number--
 			}
 
 			newValue := strconv.FormatInt(number, 10)
 
-			if err := AppendLog(
+			if err := tx.Write(
 				"SET", args[0], newValue,
 			); err != nil {
 				fmt.Println("ERROR")
@@ -225,24 +260,62 @@ func main() {
 			db.Set(args[0], newValue)
 			fmt.Println(number)
 
+		// =========================
+		// TRANSACTION COMMANDS
+		// =========================
+
+		case "BEGIN":
+			if len(args) != 0 || tx.Begin(db) != nil {
+				fmt.Println("ERROR")
+			} else {
+				fmt.Println("OK")
+			}
+
+		case "COMMIT":
+			if len(args) != 0 || tx.Commit() != nil {
+				fmt.Println("ERROR")
+			} else {
+				fmt.Println("OK")
+			}
+
+		case "ABORT":
+			if len(args) != 0 || tx.Abort(db) != nil {
+				fmt.Println("ERROR")
+			} else {
+				fmt.Println("OK")
+			}
+
+		// =========================
+		// DATABASE MANAGEMENT
+		// =========================
+
 		case "FLUSHDB":
 			if len(args) != 0 {
 				fmt.Println("ERROR")
 				continue
 			}
 
-			if err := AppendLog("FLUSHDB"); err != nil {
+			if err := tx.Write("FLUSHDB"); err != nil {
 				fmt.Println("ERROR")
 				continue
 			}
 
 			db.Flush()
 			fmt.Println("OK")
+
 		case "EXIT":
+			if tx.Active {
+				tx.Abort(db)
+			}
 			return
 
 		default:
 			fmt.Println("ERROR")
 		}
+	}
+
+	// Report input errors without interfering with STDOUT.
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 	}
 }

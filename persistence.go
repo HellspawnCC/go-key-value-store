@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -37,6 +38,73 @@ func AppendLog(command string, args ...string) error {
 	return file.Sync()
 }
 
+// ApplyRecord replays a stored database operation.
+func ApplyRecord(db *Database, record LogRecord) error {
+	switch record.Command {
+
+	case "SET":
+		if len(record.Args) != 2 {
+			return fmt.Errorf("invalid SET record")
+		}
+		db.Set(record.Args[0], record.Args[1])
+
+	case "DEL":
+		if len(record.Args) != 1 {
+			return fmt.Errorf("invalid DEL record")
+		}
+		db.Delete(record.Args[0])
+
+	case "MSET":
+		if len(record.Args)%2 != 0 {
+			return fmt.Errorf("invalid MSET record")
+		}
+		for i := 0; i < len(record.Args); i += 2 {
+			db.Set(record.Args[i], record.Args[i+1])
+		}
+
+	case "EXPIREAT":
+		if len(record.Args) != 2 {
+			return fmt.Errorf("invalid EXPIREAT record")
+		}
+
+		timestamp, err := strconv.ParseInt(
+			record.Args[1], 10, 64,
+		)
+		if err != nil {
+			return err
+		}
+
+		db.ExpireAt(record.Args[0], timestamp)
+
+	case "FLUSHDB":
+		db.Flush()
+
+	case "TRANSACTION":
+		if len(record.Args) != 1 {
+			return fmt.Errorf("invalid transaction record")
+		}
+
+		var records []LogRecord
+
+		if err := json.Unmarshal(
+			[]byte(record.Args[0]), &records,
+		); err != nil {
+			return err
+		}
+
+		for _, operation := range records {
+			if err := ApplyRecord(db, operation); err != nil {
+				return err
+			}
+		}
+
+	default:
+		return fmt.Errorf("unknown log command: %s", record.Command)
+	}
+
+	return nil
+}
+
 // LoadDatabase rebuilds the index from the append-only log.
 func LoadDatabase(db *Database) error {
 	file, err := os.OpenFile(
@@ -64,30 +132,8 @@ func LoadDatabase(db *Database) error {
 			return err
 		}
 
-		switch record.Command {
-
-		case "SET":
-			db.Set(record.Args[0], record.Args[1])
-
-		case "DEL":
-			db.Delete(record.Args[0])
-
-		case "MSET":
-			for i := 0; i < len(record.Args); i += 2 {
-				db.Set(record.Args[i], record.Args[i+1])
-			}
-
-		case "EXPIREAT":
-			timestamp, err := strconv.ParseInt(
-				record.Args[1], 10, 64,
-			)
-			if err != nil {
-				return err
-			}
-			db.ExpireAt(record.Args[0], timestamp)
-
-		case "FLUSHDB":
-			db.Flush()
+		if err := ApplyRecord(db, record); err != nil {
+			return err
 		}
 	}
 }
