@@ -24,7 +24,11 @@ func AppendLog(command string, args ...string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
 
 	record := LogRecord{
 		Command: command,
@@ -115,7 +119,11 @@ func LoadDatabase(db *Database) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
 
 	decoder := json.NewDecoder(file)
 

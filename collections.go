@@ -19,7 +19,9 @@ func (db *Database) ReadHash(key string) []HashField {
 
 	value, found := db.Get(key)
 	if found {
-		json.Unmarshal([]byte(value), &fields)
+		if err := json.Unmarshal([]byte(value), &fields); err != nil {
+			return []HashField{}
+		}
 	}
 
 	return fields
@@ -31,7 +33,9 @@ func (db *Database) ReadList(key string) []string {
 
 	value, found := db.Get(key)
 	if found {
-		json.Unmarshal([]byte(value), &items)
+		if err := json.Unmarshal([]byte(value), &items); err != nil {
+			return []string{}
+		}
 	}
 
 	return items

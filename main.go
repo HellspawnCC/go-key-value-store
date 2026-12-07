@@ -310,7 +310,9 @@ func main() {
 
 		case "EXIT":
 			if tx.Active {
-				tx.Abort(db)
+				if err := tx.Abort(db); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
 			}
 			return
 
