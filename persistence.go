@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strconv"
 )
 
 // LogRecord represents a persistent database operation.
@@ -64,6 +65,7 @@ func LoadDatabase(db *Database) error {
 		}
 
 		switch record.Command {
+
 		case "SET":
 			db.Set(record.Args[0], record.Args[1])
 
@@ -74,6 +76,18 @@ func LoadDatabase(db *Database) error {
 			for i := 0; i < len(record.Args); i += 2 {
 				db.Set(record.Args[i], record.Args[i+1])
 			}
+
+		case "EXPIREAT":
+			timestamp, err := strconv.ParseInt(
+				record.Args[1], 10, 64,
+			)
+			if err != nil {
+				return err
+			}
+			db.ExpireAt(record.Args[0], timestamp)
+
+		case "FLUSHDB":
+			db.Flush()
 		}
 	}
 }
