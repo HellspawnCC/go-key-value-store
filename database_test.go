@@ -225,3 +225,111 @@ func TestReplay(t *testing.T) {
 		t.Fatal("Log replay failed")
 	}
 }
+
+func TestUnboundedRange(t *testing.T) {
+	db := NewDatabase()
+
+	db.Set("a", "1")
+	db.Set("b", "2")
+	db.Set("c", "3")
+
+	expected := []string{"b", "c"}
+
+	if result := db.Range("b", ""); !reflect.DeepEqual(result, expected) {
+		t.Fatalf("Expected %v, got %v", expected, result)
+	}
+
+	expected = []string{"a", "b"}
+
+	if result := db.Range("", "b"); !reflect.DeepEqual(result, expected) {
+		t.Fatalf("Expected %v, got %v", expected, result)
+	}
+}
+
+func TestNestedTransaction(t *testing.T) {
+	db := NewDatabase()
+	tx := &Transaction{}
+
+	if err := tx.Begin(db); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tx.Begin(db); err == nil {
+		t.Fatal("Nested transaction should be rejected")
+	}
+}
+
+func TestInactiveTransaction(t *testing.T) {
+	db := NewDatabase()
+	tx := &Transaction{}
+
+	if err := tx.Commit(); err == nil {
+		t.Fatal("Commit without transaction should fail")
+	}
+
+	if err := tx.Abort(db); err == nil {
+		t.Fatal("Abort without transaction should fail")
+	}
+}
+
+func TestListPop(t *testing.T) {
+	db := NewDatabase()
+	tx := &Transaction{}
+
+	if err := tx.Begin(db); err != nil {
+		t.Fatal(err)
+	}
+
+	HandleCollection(db, tx, "RPUSH", []string{"list", "a"})
+	HandleCollection(db, tx, "RPUSH", []string{"list", "b"})
+	HandleCollection(db, tx, "RPUSH", []string{"list", "c"})
+
+	result, _ := HandleCollection(db, tx, "LPOP", []string{"list"})
+
+	if result != "a" {
+		t.Fatalf("Expected a, got %s", result)
+	}
+
+	result, _ = HandleCollection(db, tx, "RPOP", []string{"list"})
+
+	if result != "c" {
+		t.Fatalf("Expected c, got %s", result)
+	}
+
+	result, _ = HandleCollection(
+		db, tx, "LRANGE", []string{"list", "0", "-1"},
+	)
+
+	if result != "b" {
+		t.Fatalf("Expected b, got %s", result)
+	}
+}
+
+func TestHashOverwrite(t *testing.T) {
+	db := NewDatabase()
+	tx := &Transaction{}
+
+	if err := tx.Begin(db); err != nil {
+		t.Fatal(err)
+	}
+
+	HandleCollection(
+		db, tx, "HSET", []string{"user", "name", "old"},
+	)
+
+	result, _ := HandleCollection(
+		db, tx, "HSET", []string{"user", "name", "new"},
+	)
+
+	if result != "0" {
+		t.Fatal("Existing hash field should be overwritten")
+	}
+
+	result, _ = HandleCollection(
+		db, tx, "HGET", []string{"user", "name"},
+	)
+
+	if result != "new" {
+		t.Fatalf("Expected new, got %s", result)
+	}
+}
