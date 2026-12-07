@@ -1,0 +1,5 @@
+data.db
+*.exe
+keyvaluestore
+coverage.out
+.vscode/
