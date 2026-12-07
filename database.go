@@ -123,17 +123,19 @@ func (db *Database) TTL(key string) int64 {
 		int64(time.Second)
 }
 
-// Range returns existing keys in lexicographical order.
+// Range returns sorted live keys within inclusive bounds.
+// An empty boundary represents an unbounded range.
 func (db *Database) Range(start, end string) []string {
 	keys := make([]string, 0)
 	now := time.Now().UnixNano()
 
 	for _, entry := range db.Entries {
-		if entry.ExpiresAt > 0 && now >= entry.ExpiresAt {
+		if entry.ExpiresAt != 0 && now >= entry.ExpiresAt {
 			continue
 		}
 
-		if entry.Key >= start && entry.Key <= end {
+		if (start == "" || entry.Key >= start) &&
+			(end == "" || entry.Key <= end) {
 			keys = append(keys, entry.Key)
 		}
 	}

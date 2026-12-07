@@ -202,7 +202,7 @@ func TestListCommands(t *testing.T) {
 		[]string{"fruits", "0", "-1"},
 	)
 
-	if result != "orange apple" {
+	if result != "orange\napple" {
 		t.Fatal("List commands failed")
 	}
 }

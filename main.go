@@ -71,7 +71,7 @@ func main() {
 			if found {
 				fmt.Println(value)
 			} else {
-				fmt.Println("NULL")
+				fmt.Println("")
 			}
 
 		// =========================
@@ -144,13 +144,13 @@ func main() {
 				value, found := db.Get(key)
 
 				if !found {
-					value = "NULL"
+					value = "nil"
 				}
 
 				values = append(values, value)
 			}
 
-			fmt.Println(strings.Join(values, " "))
+			fmt.Println(strings.Join(values, "\n"))
 
 		// =========================
 		// EXPIRATION COMMANDS
@@ -210,8 +210,11 @@ func main() {
 				continue
 			}
 
-			keys := db.Range(args[0], args[1])
-			fmt.Println(strings.Join(keys, " "))
+			keys := db.Range(strings.Trim(args[0], `"`), strings.Trim(args[1], `"`))
+			for _, key := range keys {
+				fmt.Println(key)
+			}
+			fmt.Println("END")
 
 		// =========================
 		// NUMERIC COUNTERS

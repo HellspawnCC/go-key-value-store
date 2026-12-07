@@ -163,6 +163,40 @@ func HandleCollection(
 
 		return strconv.Itoa(len(items)), true
 
+	case "LPOP", "RPOP":
+		if len(args) != 1 {
+			return "ERROR", true
+		}
+
+		items := db.ReadList(args[0])
+
+		if len(items) == 0 {
+			return "nil", true
+		}
+
+		var value string
+
+		if command == "LPOP" {
+			value = items[0]
+			items = items[1:]
+		} else {
+			value = items[len(items)-1]
+			items = items[:len(items)-1]
+		}
+
+		if len(items) == 0 {
+			if err := tx.Write("DEL", args[0]); err != nil {
+				return "ERROR", true
+			}
+			db.Delete(args[0])
+		} else {
+			if err := SaveCollection(db, tx, args[0], items); err != nil {
+				return "ERROR", true
+			}
+		}
+
+		return value, true
+
 	case "LRANGE":
 		if len(args) != 3 {
 			return "ERROR", true
@@ -199,7 +233,7 @@ func HandleCollection(
 		}
 
 		return strings.Join(
-			items[start:stop+1], " ",
+			items[start:stop+1], "\n",
 		), true
 	}
 
