@@ -33,6 +33,11 @@ func main() {
 		command := strings.ToUpper(parts[0])
 		args := parts[1:]
 
+		if response, handled := HandleCollection(db, tx, command, args); handled {
+			fmt.Println(response)
+			continue
+		}
+
 		switch command {
 
 		// =========================
